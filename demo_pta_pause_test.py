@@ -5,6 +5,7 @@ import unittest
 from unittest.mock import patch
 
 import streamlit as st
+import common
 import demo_pta
 
 
@@ -154,26 +155,21 @@ class TestDemoPTAPauseFeature(unittest.TestCase):
     )
 
   @patch('streamlit.radio')
-  @patch('streamlit.toggle')
   @patch('streamlit.write')
   @patch('streamlit.subheader')
   def test_display_settings_disabled_when_paused(
-      self, unused_sub, unused_write, mock_toggle, mock_radio
+      self, unused_sub, unused_write, mock_radio
   ):
     """Calling display_settings while Paused disables settings controls."""
     st.session_state.pta_state = 'Paused'
-    st.session_state.toggle_pta_merge_lr = False
     st.session_state.app_target_audience = 'ALL'
+    mock_radio.return_value = common.EarChoice.BOTH
 
     demo_pta.display_settings()
 
-    # Verify toggle was rendered with disabled=True
-    mock_toggle.assert_called_once()
-    _, toggle_kwargs = mock_toggle.call_args
-    self.assertTrue(toggle_kwargs.get('disabled'))
-
-    # Verify radio buttons were rendered with disabled=True
-    self.assertGreaterEqual(mock_radio.call_count, 1)
+    # Verify radio buttons (ear choice, device, test type) were rendered with
+    # disabled=True.
+    self.assertGreaterEqual(mock_radio.call_count, 3)
     for call in mock_radio.call_args_list:
       _, radio_kwargs = call
       self.assertTrue(radio_kwargs.get('disabled'))

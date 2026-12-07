@@ -250,8 +250,10 @@ def display_results(
   buffer.write(f"# Test date/time (UTC): {common.results_datetime()}\n")
   if merge_lr:
     buffer.write('# Test Mode: Merged L/R\n')
-  else:
+  elif len(panels) == 2:
     buffer.write('# Test Mode: Separate L/R\n')
+  elif panels:
+    buffer.write(f'# Test Mode: {panels[0][1]} only\n')
   buffer.write(f'# Number of stimuli per ear: {n_tests}\n')
   volume_str = common.get_macos_system_volume()
   buffer.write(f'# System volume: {volume_str}\n')
@@ -395,7 +397,12 @@ def display_adaptive_results(
   buffer.write(f'# {common.DEMO_UPDATED}\n')
   buffer.write('# Adaptive Consonant Test Results\n')
   buffer.write(f"# Test date/time (UTC): {common.results_datetime()}\n")
-  mode_str = 'Binaural (Merged)' if is_merged else 'Monaural (Interleaved)'
+  if is_merged:
+    mode_str = 'Binaural (Merged)'
+  elif len(ears_tested) == 2:
+    mode_str = 'Monaural (Interleaved)'
+  else:
+    mode_str = f'Monaural ({ears_tested[0].capitalize()} Ear only)'
   buffer.write(f'# Test Mode: {mode_str}\n')
   buffer.write(f'# Total trials: {total_trials}\n')
   volume_str = common.get_macos_system_volume()

@@ -67,7 +67,7 @@ def set_initial_demo_state():
   st.session_state.cls_duration_s = None  # Duration of the entire test.
   # Ears to test, in order; display_settings keeps this in step with the
   # ear control.
-  st.session_state.cls_ears = common.ears_to_test(merge_lr=False)
+  st.session_state.cls_ears = common.EarChoice.BOTH.ears
   st.session_state.cls_merge_lr = False  # Default value for binaural settings.
   st.session_state.cls_volume_confirmed = False  # Track volume confirmation.
   # Initialize separate models for each ear.
@@ -473,10 +473,7 @@ def display_settings():
   settings_disabled = (st.session_state.cls_state == 'Running' or
                       st.session_state.cls_state == 'Completed' or
                       is_nal)
-  st.toggle('Merge L/R', key='toggle_cls_merge_lr',
-            help=common.MERGE_LR_HELP,
-            disabled=settings_disabled)
-  ears = common.ears_to_test(st.session_state.toggle_cls_merge_lr)
+  ears = common.display_ear_choice('cls_ear_choice', settings_disabled)
   if st.session_state.cls_state == 'Initial':
     st.session_state.cls_ears = ears
     st.session_state.cls_merge_lr = ears == ('both',)

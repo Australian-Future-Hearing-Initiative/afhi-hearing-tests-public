@@ -50,7 +50,7 @@ DEFAULTS = {
     'vcv_test_mode': 'Adaptive',
     'vcv_stimuli_type': 'Human',
     'vcv_n_total_trials': DEFAULT_N_TEST_TRIALS,
-    'vcv_ears': common.ears_to_test(merge_lr=False),
+    'vcv_ears': common.EarChoice.BOTH.ears,
     'vcv_merge_lr': False,
     'vcv_snr_levels': DEFAULT_SNR_OPTIONS_DB,
     'vcv_volume_db_spl': calibration.DEFAULT_VCV_DB_SPL,
@@ -741,11 +741,14 @@ def create_test_instructions():
       '2. If you could not hear any speech (too quiet or too noisy), '
       'click **Could not hear speech**.'
   )
-  if not st.session_state.vcv_merge_lr:
+  if len(st.session_state.vcv_ears) == 2:
     st.write(
         '3. Left and right ears are tested separately: **Left ear first**, '
         'followed by the **Right ear**.'
     )
+  elif not st.session_state.vcv_merge_lr:
+    ear_label = common.Ear(st.session_state.vcv_ears[0]).label
+    st.write(f'3. Only the **{ear_label}** is tested.')
   if st.session_state.vcv_test_mode == 'Adaptive':
     st.info(
         'Note: The test is designed so that you will get approximately '
@@ -1121,9 +1124,11 @@ def _display_custom_stimuli_uploader(disabled: bool):
       alerts[msg.level](msg.text)
 
 
-def _on_merge_lr_change():
-  """Callback: applies the new merge setting, then clears test progress."""
-  st.session_state.vcv_ears = common.ears_to_test(st.session_state.vcv_merge_lr)
+def _on_ear_choice_change():
+  """Callback: applies the new ear choice, then clears test progress."""
+  ears = st.session_state.vcv_ear_choice.ears
+  st.session_state.vcv_ears = ears
+  st.session_state.vcv_merge_lr = ears == ('both',)
   reset_results_only()
 
 def display_settings():
@@ -1152,13 +1157,8 @@ def display_settings():
   # Custom stimuli: ZIP upload interface.
   if st.session_state.vcv_stimuli_type == 'Custom':
     _display_custom_stimuli_uploader(settings_disabled)
-  st.toggle(
-      'Merge L/R',
-      key='vcv_merge_lr',
-      help=common.MERGE_LR_HELP,
-      disabled=settings_disabled,
-      on_change=_on_merge_lr_change,
-  )
+  common.display_ear_choice('vcv_ear_choice', settings_disabled,
+                            on_change=_on_ear_choice_change)
 
   st.slider('Total number of trials:', 10, 300,
             key='vcv_n_total_trials',

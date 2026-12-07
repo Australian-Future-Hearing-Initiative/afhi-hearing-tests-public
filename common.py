@@ -51,9 +51,22 @@ class Ear(enum.StrEnum):
     return 'Both ears' if self is Ear.BOTH else f'{self.capitalize()} ear'
 
 
-MERGE_LR_HELP = ('Combine left and right channels in hearing tests. This '
-                 'will halve the test time, but affects the clinical '
-                 'relevance of the results.')
+class EarChoice(enum.Enum):
+  """Options of the ear control: (shown label, ears in test order)."""
+  BOTH = ('Both', (Ear.LEFT, Ear.RIGHT))
+  LEFT = ('L', (Ear.LEFT,))
+  RIGHT = ('R', (Ear.RIGHT,))
+  MERGED = ('Merged', (Ear.BOTH,))
+
+  def __init__(self, label: str, ears: tuple[Ear, ...]):
+    self.label = label
+    self.ears = ears
+
+
+EAR_CHOICE_HELP = ('Both: left ear, then right ear. L or R: that ear only. '
+                   'Merged: left and right channels combined. This halves '
+                   'the test time, but affects the clinical relevance of the '
+                   'results.')
 DEFAULT_INITIAL_EAR = 'left'  # Default starting ear for all hearing tests.
 DEFAULT_TRIM_DB_THRESHOLD = -40.0 # Threshold for silence detection.
 
@@ -152,9 +165,19 @@ def generate_audiogram(thresholds_left: dict[float, float],
   ax.spines['right'].set_visible(False)
   return fig, left_audiogram, right_audiogram
 
-def ears_to_test(merge_lr: bool) -> tuple[Ear, ...]:
-  """Returns the ears a test covers, in order: merged, or left then right."""
-  return (Ear.BOTH,) if merge_lr else (Ear.LEFT, Ear.RIGHT)
+def display_ear_choice(key: str, disabled: bool,
+                       on_change=None) -> tuple[Ear, ...]:
+  """Shows the Both | L | R | Merged ear control; returns the ears to test."""
+  choice = st.radio('Ears to test:',
+                    options=list(EarChoice),
+                    format_func=lambda c: c.label,
+                    index=0,
+                    key=key,
+                    horizontal=True,
+                    help=EAR_CHOICE_HELP,
+                    disabled=disabled,
+                    on_change=on_change)
+  return choice.ears
 
 def next_ear(ears: tuple[Ear, ...], ear: str) -> Ear | None:
   """Returns the ear tested after `ear`, or None when `ear` is the last."""
