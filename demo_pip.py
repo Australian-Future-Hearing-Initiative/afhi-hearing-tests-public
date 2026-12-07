@@ -27,11 +27,13 @@ DEFAULT_DATATYPE = 'float32'
 def set_initial_demo_state():
   """Sets initial session state variables specific to the PIP test."""
   st.session_state.pip_state = 'Initial'  # 'Initial', 'Running', 'Completed'.
-  st.session_state.pip_merge_lr = False  # Default value for binaural settings.
-  if st.session_state.pip_merge_lr:
-    st.session_state.pip_current_ear = 'both'
-  else:
-    st.session_state.pip_current_ear = common.DEFAULT_INITIAL_EAR
+  # Ears to test, in order; display_settings keeps this in step with the
+  # ear control, so a new run starts on the first ear chosen.
+  ears = st.session_state.get(
+      'pip_ears', common.EARS_FOR_CHOICE[common.EAR_CHOICE_BOTH])
+  st.session_state.pip_ears = ears
+  st.session_state.pip_merge_lr = ears == ('both',)
+  st.session_state.pip_current_ear = ears[0]
   st.session_state.pip_current_freq = None # Stores the current frequency.
   st.session_state.pip_current_db_hl = common.PTA_START_LEVEL_DB_HL
   st.session_state.pip_results = []  # List for storing results.
@@ -230,58 +232,6 @@ def pip_test_next_step(frequency_hz, ear):
     time.sleep(SPINNER_DELAY_S)
 
 
-def generate_audiogram(thresholds_left: dict[float, float],
-                       thresholds_right: dict[float, float],
-                       thresholds_both: dict[float, float] = None
-                       ) -> tuple[plt.Figure, list, list]:
-  """Generates an audiogram plot from the hearing thresholds.
-
-  Args:
-    thresholds_left: A dictionary where keys are frequencies (in Hz) and
-      values are the corresponding hearing thresholds (dBHL) for the left ear.
-    thresholds_right: A dictionary where keys are frequencies (in Hz) and
-      values are the corresponding hearing thresholds (dBHL) for the right ear.
-    thresholds_both: A dictionary where keys are frequencies (in Hz) and
-      values are the corresponding hearing thresholds (dBHL) for both ears
-      combined.
-
-  Returns:
-    A tuple containing:
-    1. A Matplotlib figure containing the audiogram plot.
-    2. Left ear audiogram as a list of (frequency, threshold) pairs.
-    3. Right ear audiogram as a list of (frequency, threshold) pairs.
-  """
-  if thresholds_both:
-    thresholds_left = thresholds_both
-    thresholds_right = thresholds_both
-  freqs = sorted(thresholds_left.keys())
-  sorted_db_hl_values_left = []
-  sorted_db_hl_values_right = []
-  for freq in freqs:  # Iterate through frequencies in sorted order.
-    sorted_db_hl_values_left.append(thresholds_left[freq])
-    sorted_db_hl_values_right.append(thresholds_right[freq])
-  fig, ax = plt.subplots()
-  ax.semilogx(freqs, sorted_db_hl_values_left, marker='x',
-              markeredgewidth=2, linestyle='-', color='#4285F4')
-  ax.semilogx(freqs, sorted_db_hl_values_right, marker='o',
-              linestyle='-', color='#DB4437')
-  ax.legend(['Left ear', 'Right ear'])
-  ax.set_xlabel('Frequency (kHz)')
-  ax.set_ylabel('dB HL')
-  ax.set_title('Audiogram')
-  ax.set_xlim(125, 10000)
-  ax.set_xticks(freqs)
-  ax.set_xticklabels(
-    [f'{f / 1000:.0f}' if f >= 1000 else f'{f / 1000:.2f}' for f in freqs])
-  ax.set_ylim(85, -15)  # Flip the y-axis to match the audiogram convention.
-  ax.set_yticks(np.arange(-10, 90, 10))
-  ax.grid(True)
-  ax.spines['top'].set_visible(False)
-  ax.spines['right'].set_visible(False)
-  left_audiogram = list(zip(freqs, sorted_db_hl_values_left))
-  right_audiogram = list(zip(freqs, sorted_db_hl_values_right))
-  return fig, left_audiogram, right_audiogram
-
 def canned_data_button():
   """Displays the button to load canned data."""
   if st.button('Skip & load example', key='pta_canned_data',
@@ -330,15 +280,11 @@ def display_settings():
   settings_disabled = (st.session_state.pip_state == 'Running' or
                       st.session_state.pip_state == 'Completed' or
                       is_nal)
-  st.toggle('Merge L/R', key='toggle_pip_merge_lr',
-            help=common.MERGE_LR_HELP,
-            disabled=settings_disabled)
-  if st.session_state.toggle_pip_merge_lr:
-    st.session_state.pip_merge_lr = True
-    st.session_state.pip_current_ear = 'both'
-  else:
-    st.session_state.pip_merge_lr = False
-    st.session_state.pip_current_ear = st.session_state.pip_current_ear
+  ears = common.display_ear_choice('pip_ear_choice', settings_disabled)
+  if st.session_state.pip_state == 'Initial':
+    st.session_state.pip_ears = ears
+    st.session_state.pip_merge_lr = ears == ('both',)
+    st.session_state.pip_current_ear = ears[0]
   # Add radio buttons to choose the headphone device (hidden for NAL).
   if not is_nal:
     device = st.radio('Headphone device:',
@@ -355,35 +301,20 @@ def _update_progress_bars():
   """Updates the progress bars based on the current state."""
   total_steps_per_ear = common.PTA_MAX_TRIALS_PER_EAR
   all_trials = st.session_state.pip_results
-
-  if st.session_state.pip_merge_lr:
-    current_step = len(all_trials)
-    progress = min(1.0, current_step / total_steps_per_ear)
-    if 'pip_progress_bar_left' in st.session_state:
-      st.session_state.pip_progress_bar_left.progress(progress)
-    if 'pip_progress_bar_right' in st.session_state:
-      st.session_state.pip_progress_bar_right.progress(progress)
-  else:
-    left_trials = [r for r in all_trials if r[0] == 'left']
-    right_trials = [r for r in all_trials if r[0] == 'right']
-    left_progress = min(1.0, len(left_trials) / total_steps_per_ear)
-    right_progress = min(1.0, len(right_trials) / total_steps_per_ear)
-    if 'pip_progress_bar_left' in st.session_state:
-      st.session_state.pip_progress_bar_left.progress(left_progress)
-    if 'pip_progress_bar_right' in st.session_state:
-      st.session_state.pip_progress_bar_right.progress(right_progress)
+  bars = st.session_state.get('pip_progress_bars', {})
+  for ear, bar in bars.items():
+    ear_trials = [r for r in all_trials if r[0] == ear]
+    bar.progress(min(1.0, len(ear_trials) / total_steps_per_ear))
 
 def create_progress_bar():
   """Creates a progress bar for the PIP test."""
   # Keep bars small so they don't act as a cue during tone playback.
-  col_left, _ = st.columns([2, 16])
-  with col_left:
-    st.write('Left ear')
-    st.session_state.pip_progress_bar_left = st.progress(0.0)
-  col_right, _ = st.columns([2, 16])
-  with col_right:
-    st.write('Right ear')
-    st.session_state.pip_progress_bar_right = st.progress(0.0)
+  st.session_state.pip_progress_bars = {}
+  for ear in st.session_state.pip_ears:
+    col, _ = st.columns([2, 16])
+    with col:
+      st.write(common.EAR_LABELS[ear])
+      st.session_state.pip_progress_bars[ear] = st.progress(0.0)
   st.write('\n')
   # Initial update.
   _update_progress_bars()
@@ -432,14 +363,15 @@ def create_main_demo():
       else:
         st.session_state.pip_thresholds_both = thresholds
       # Move to next ear or complete.
-      if ear == 'left':
-        print('MOVED TO RIGHT EAR ---------')
-        st.session_state.pip_current_ear = 'right'
+      next_ear = common.next_ear(st.session_state.pip_ears, ear)
+      if next_ear is not None:
+        print(f'MOVED TO {next_ear.upper()} EAR ---------')
+        st.session_state.pip_current_ear = next_ear
         # Reset any necessary state for the new ear if needed,
         # but selector handles new history automatically.
         st.rerun()
       else:
-        # Done with right or both
+        # Done with every ear chosen.
         st.session_state.pip_state = 'Completed'
         st.session_state.pip_duration_s = (time.time() -
                                            st.session_state.pip_start_time)
@@ -477,7 +409,7 @@ def create_main_demo():
                'the test:')
 
     # Generate audiogram plot and data.
-    audiogram_plot, left_audiogram, right_audiogram = generate_audiogram(
+    audiogram_plot, left_audiogram, right_audiogram = common.generate_audiogram(
       st.session_state.pip_thresholds_left,
       st.session_state.pip_thresholds_right,
       st.session_state.pip_thresholds_both)
@@ -489,16 +421,15 @@ def create_main_demo():
           st.session_state.pip_results,
           st.session_state.pip_duration_s
       )
-      left_csv = pip_results.generate_pip_audiogram_csv('Left', left_audiogram)
-      right_csv = pip_results.generate_pip_audiogram_csv('Right',
-                                                         right_audiogram)
-      # Define files for zip.
-      files_for_zip = [
-          ('pip_full_results.csv', full_csv),
-          ('pip_left_audiogram.csv', left_csv),
-          ('pip_right_audiogram.csv', right_csv),
-          ('pip_audiogram.png', audiogram_plot)
-      ]
+      # Define files for zip, with an audiogram CSV for each ear tested.
+      files_for_zip = [('pip_full_results.csv', full_csv)]
+      if left_audiogram:
+        files_for_zip.append(('pip_left_audiogram.csv',
+            pip_results.generate_pip_audiogram_csv('Left', left_audiogram)))
+      if right_audiogram:
+        files_for_zip.append(('pip_right_audiogram.csv',
+            pip_results.generate_pip_audiogram_csv('Right', right_audiogram)))
+      files_for_zip.append(('pip_audiogram.png', audiogram_plot))
       zip_prefix = 'pip_results'
       test_name = 'Pip PTA Test'
       # Display download button.

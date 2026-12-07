@@ -220,42 +220,28 @@ def display_results(
   st.write('\n\n')
   st.subheader('Test completed. Thank you for participating!')
 
-  col1, col2 = st.columns(2)
-  fig_left, fig_right = None, None
+  def show_ear(ear_label, results):
+    st.write(f'#### {ear_label}')
+    st.write(f"Accuracy: {results['accuracy'] * 100:.1f}%")
+    st.write(_format_no_speech_count(results.get('no_speech_count', 0)))
+    st.write('Confusion Matrix:')
+    fig = create_confusion_matrix_image(
+      results['confusion_matrix'],
+      all_possible_labels
+    )
+    st.pyplot(fig)
+    return fig
 
-  with col1:
-    st.write('#### Left Ear')
-    if results_left:
-      accuracy_left = results_left['accuracy'] * 100
-      st.write(f'Accuracy: {accuracy_left:.1f}%')
-      st.write(_format_no_speech_count(
-          results_left.get('no_speech_count', 0)
-      ))
-      st.write('Confusion Matrix:')
-      fig_left = create_confusion_matrix_image(
-        results_left['confusion_matrix'],
-        all_possible_labels
-      )
-      st.pyplot(fig_left)
-    else:
-      st.write('No results available for the left ear.')
-
-  with col2:
-    st.write('#### Right Ear')
-    if results_right:
-      accuracy_right = results_right['accuracy'] * 100
-      st.write(f'Accuracy: {accuracy_right:.1f}%')
-      st.write(_format_no_speech_count(
-          results_right.get('no_speech_count', 0)
-      ))
-      st.write('Confusion Matrix:')
-      fig_right = create_confusion_matrix_image(
-        results_right['confusion_matrix'],
-        all_possible_labels
-      )
-      st.pyplot(fig_right)
-    else:
-      st.write('No results available for the right ear.')
+  # Show a panel for each ear tested (an untested ear has no results).
+  panels = [(ear, label, results) for ear, label, results in (
+      ('left', 'Left Ear', results_left),
+      ('right', 'Right Ear', results_right),
+  ) if results is not None]
+  figs = {}
+  for col, (ear, ear_label, results) in zip(st.columns(2), panels):
+    with col:
+      figs[ear] = show_ear(ear_label, results)
+  fig_left, fig_right = figs.get('left'), figs.get('right')
 
   # Generate CSV content/
   buffer = io.StringIO()
@@ -264,8 +250,10 @@ def display_results(
   buffer.write(f"# Test date/time (UTC): {common.results_datetime()}\n")
   if merge_lr:
     buffer.write('# Test Mode: Merged L/R\n')
-  else:
+  elif len(panels) == 2:
     buffer.write('# Test Mode: Separate L/R\n')
+  elif panels:
+    buffer.write(f'# Test Mode: {panels[0][1]} only\n')
   buffer.write(f'# Number of stimuli per ear: {n_tests}\n')
   volume_str = common.get_macos_system_volume()
   buffer.write(f'# System volume: {volume_str}\n')
@@ -364,21 +352,14 @@ def display_adaptive_results(
         .set_index('Consonant')
     )
   else:
-    col1, col2 = st.columns(2)
-    with col1:
-      st.write('##### Left Ear')
-      left_df = display_df[display_df['Ear'] == 'left'].drop(columns=['Ear'])
-      if not left_df.empty:
-        st.dataframe(left_df.set_index('Consonant'))
-      else:
-        st.write('No left ear results.')
-    with col2:
-      st.write('##### Right Ear')
-      right_df = display_df[display_df['Ear'] == 'right'].drop(columns=['Ear'])
-      if not right_df.empty:
-        st.dataframe(right_df.set_index('Consonant'))
-      else:
-        st.write('No right ear results.')
+    # One column per ear tested.
+    ears_tested = [e for e in ('left', 'right')
+                   if e in set(estimates_df['Ear'])]
+    for col, ear in zip(st.columns(2), ears_tested):
+      with col:
+        st.write(f'##### {ear.capitalize()} Ear')
+        ear_df = display_df[display_df['Ear'] == ear].drop(columns=['Ear'])
+        st.dataframe(ear_df.set_index('Consonant'))
 
   st.write('#### Confusion Matrices (Overall)')
 
@@ -405,15 +386,23 @@ def display_adaptive_results(
   if is_merged:
     fig_left = show_matrix(col1, 'Binaural (Both Ears)', 'both')
   else:
-    fig_left = show_matrix(col1, 'Left Ear', 'left')
-    fig_right = show_matrix(col2, 'Right Ear', 'right')
+    matrix_cols = iter((col1, col2))
+    if 'left' in ears_tested:
+      fig_left = show_matrix(next(matrix_cols), 'Left Ear', 'left')
+    if 'right' in ears_tested:
+      fig_right = show_matrix(next(matrix_cols), 'Right Ear', 'right')
 
   # Generate CSV content/
   buffer = io.StringIO()
   buffer.write(f'# {common.DEMO_UPDATED}\n')
   buffer.write('# Adaptive Consonant Test Results\n')
   buffer.write(f"# Test date/time (UTC): {common.results_datetime()}\n")
-  mode_str = 'Binaural (Merged)' if is_merged else 'Monaural (Interleaved)'
+  if is_merged:
+    mode_str = 'Binaural (Merged)'
+  elif len(ears_tested) == 2:
+    mode_str = 'Monaural (Interleaved)'
+  else:
+    mode_str = f'Monaural ({ears_tested[0].capitalize()} Ear only)'
   buffer.write(f'# Test Mode: {mode_str}\n')
   buffer.write(f'# Total trials: {total_trials}\n')
   volume_str = common.get_macos_system_volume()

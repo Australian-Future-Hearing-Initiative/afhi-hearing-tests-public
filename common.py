@@ -36,9 +36,22 @@ SETTINGS_STRING = (
 VOL_SETTING_URL = ('https://github.com/Australian-Future-Hearing-Initiative'
                    '/afhi-hearing-tests-public/blob/main/docs'
                    '/volume_calibration.md')
-MERGE_LR_HELP = ('Combine left and right channels in hearing tests. This '
-                 'will halve the test time, but affects the clinical '
-                 'relevance of the results.')
+EAR_CHOICE_BOTH = 'Both'
+EAR_CHOICE_LEFT = 'L'
+EAR_CHOICE_RIGHT = 'R'
+EAR_CHOICE_MERGED = 'Merged'
+# Ears each choice tests, in the order they are tested.
+EARS_FOR_CHOICE = {
+    EAR_CHOICE_BOTH: ('left', 'right'),
+    EAR_CHOICE_LEFT: ('left',),
+    EAR_CHOICE_RIGHT: ('right',),
+    EAR_CHOICE_MERGED: ('both',),
+}
+EAR_LABELS = {'left': 'Left ear', 'right': 'Right ear', 'both': 'Both ears'}
+EAR_CHOICE_HELP = ('Both: left ear, then right ear. L or R: that ear only. '
+                   'Merged: left and right channels combined. This halves '
+                   'the test time, but affects the clinical relevance of the '
+                   'results.')
 DEFAULT_INITIAL_EAR = 'left'  # Default starting ear for all hearing tests.
 DEFAULT_TRIM_DB_THRESHOLD = -40.0 # Threshold for silence detection.
 
@@ -80,6 +93,80 @@ def get_target_audience() -> str:
     print('Warning: Invalid APP_TARGET_AUDIENCE. Defaulting to ALL.')
     return 'ALL'
   return audience
+
+def generate_audiogram(thresholds_left: dict[float, float],
+                       thresholds_right: dict[float, float],
+                       thresholds_both: dict[float, float] = None
+                       ) -> tuple[plt.Figure, list, list]:
+  """Generates an audiogram plot from the hearing thresholds.
+
+  An ear with no thresholds (not tested) is left off the plot.
+
+  Args:
+    thresholds_left: A dictionary where keys are frequencies (in Hz) and
+      values are the corresponding hearing thresholds (dBHL) for the left ear.
+    thresholds_right: A dictionary where keys are frequencies (in Hz) and
+      values are the corresponding hearing thresholds (dBHL) for the right ear.
+    thresholds_both: A dictionary where keys are frequencies (in Hz) and
+      values are the corresponding hearing thresholds (dBHL) for both ears
+      combined.
+
+  Returns:
+    A tuple containing:
+    1. A Matplotlib figure containing the audiogram plot.
+    2. Left ear audiogram as a list of (frequency, threshold) pairs, empty if
+       the left ear was not tested.
+    3. Right ear audiogram as a list of (frequency, threshold) pairs, empty if
+       the right ear was not tested.
+  """
+  if thresholds_both:
+    thresholds_left = thresholds_both
+    thresholds_right = thresholds_both
+  left_audiogram = sorted(thresholds_left.items())
+  right_audiogram = sorted(thresholds_right.items())
+  freqs = sorted(set(thresholds_left) | set(thresholds_right))
+  fig, ax = plt.subplots()
+  legend = []
+  if left_audiogram:
+    ax.semilogx(*zip(*left_audiogram), marker='x',
+                markeredgewidth=2, linestyle='-', color='#4285F4')
+    legend.append('Left ear')
+  if right_audiogram:
+    ax.semilogx(*zip(*right_audiogram), marker='o',
+                linestyle='-', color='#DB4437')
+    legend.append('Right ear')
+  ax.legend(legend)
+  ax.set_xlabel('Frequency (kHz)')
+  ax.set_ylabel('dB HL')
+  ax.set_title('Audiogram')
+  ax.set_xlim(125, 10000)
+  ax.set_xticks(freqs)
+  ax.set_xticklabels(
+    [f'{f / 1000:.0f}' if f >= 1000 else f'{f / 1000:.2f}' for f in freqs])
+  ax.set_ylim(85, -15)  # Flip the y-axis to match the audiogram convention.
+  ax.set_yticks(np.arange(-10, 90, 10))
+  ax.grid(True)
+  ax.spines['top'].set_visible(False)
+  ax.spines['right'].set_visible(False)
+  return fig, left_audiogram, right_audiogram
+
+def display_ear_choice(key: str, disabled: bool,
+                       on_change=None) -> tuple[str, ...]:
+  """Shows the Both | L | R | Merged ear control; returns the ears to test."""
+  choice = st.radio('Ears to test:',
+                    options=list(EARS_FOR_CHOICE),
+                    index=0,
+                    key=key,
+                    horizontal=True,
+                    help=EAR_CHOICE_HELP,
+                    disabled=disabled,
+                    on_change=on_change)
+  return EARS_FOR_CHOICE[choice]
+
+def next_ear(ears: tuple[str, ...], ear: str) -> str | None:
+  """Returns the ear tested after `ear`, or None when `ear` is the last."""
+  i = ears.index(ear)
+  return ears[i + 1] if i + 1 < len(ears) else None
 
 def display_preparation():
   st.subheader('Prepare for the test')

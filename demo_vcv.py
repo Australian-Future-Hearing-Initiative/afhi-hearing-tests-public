@@ -50,6 +50,7 @@ DEFAULTS = {
     'vcv_test_mode': 'Adaptive',
     'vcv_stimuli_type': 'Human',
     'vcv_n_total_trials': DEFAULT_N_TEST_TRIALS,
+    'vcv_ears': common.EARS_FOR_CHOICE[common.EAR_CHOICE_BOTH],
     'vcv_merge_lr': False,
     'vcv_snr_levels': DEFAULT_SNR_OPTIONS_DB,
     'vcv_volume_db_spl': calibration.DEFAULT_VCV_DB_SPL,
@@ -264,11 +265,7 @@ def get_random_audio_file_for_practice() -> str | None:
 def initialize_estimators():
   """Initializes ZEST estimators with class-level priors."""
   estimators = {}
-  ears = (
-      ['both']
-      if st.session_state.vcv_merge_lr
-      else ['left', 'right']
-  )
+  ears = st.session_state.vcv_ears
   active_set = _get_active_consonant_set()
   for ear in ears:
     for consonant in active_set:
@@ -301,9 +298,7 @@ def set_initial_demo_state():
 
   if ('vcv_estimators' not in st.session_state or
       st.session_state.vcv_estimators is None):
-    st.session_state.vcv_current_ear = (
-        'both' if st.session_state.vcv_merge_lr else common.DEFAULT_INITIAL_EAR
-    )
+    st.session_state.vcv_current_ear = st.session_state.vcv_ears[0]
     initialize_estimators()
 
   st.session_state.vcv_initial_state_set = True
@@ -424,12 +419,7 @@ def complete_test():
   st.session_state.vcv_df = df
 
   st.session_state.vcv_confusion_results = {}
-  if st.session_state.vcv_merge_lr:
-    ears_to_process = ['both']
-  else:
-    ears_to_process = ['left', 'right']
-
-  for ear in ears_to_process:
+  for ear in st.session_state.vcv_ears:
     ear_data = df[df['Ear'] == ear]
     if st.session_state.vcv_test_mode == 'Adaptive':
       results_to_analyze = ear_data[
@@ -487,19 +477,16 @@ def prepare_next_trial():
       else st.session_state.vcv_current_ear
   )
   if are_all_consonants_converged(st.session_state.vcv_estimators, target_ear):
-    if not st.session_state.vcv_merge_lr and target_ear == 'left':
-      if are_all_consonants_converged(st.session_state.vcv_estimators, 'right'):
-        st.session_state.vcv_stopped_by_convergence = True
-        complete_test()
-        return
-      st.session_state.vcv_current_ear = 'right'
-      st.session_state.vcv_completed_stimuli_current_ear = 0
-      st.session_state.vcv_ear_switched_notice = True
-      target_ear = 'right'
-    else:
+    next_ear = common.next_ear(st.session_state.vcv_ears, target_ear)
+    if next_ear is None or are_all_consonants_converged(
+        st.session_state.vcv_estimators, next_ear):
       st.session_state.vcv_stopped_by_convergence = True
       complete_test()
       return
+    st.session_state.vcv_current_ear = next_ear
+    st.session_state.vcv_completed_stimuli_current_ear = 0
+    st.session_state.vcv_ear_switched_notice = True
+    target_ear = next_ear
 
   condition_key, selected_snr_db = schedule_next_trial(
       st.session_state.vcv_estimators,
@@ -606,23 +593,24 @@ def handle_response_button_click(button_label):
       )
 
       if current_ear_converged or current_ear_budget_reached:
-        if current_ear == 'left':
-          # Left ear done (converged or trial limit reached). Check right ear.
+        next_ear = common.next_ear(st.session_state.vcv_ears, current_ear)
+        if next_ear is not None:
+          # This ear done (converged or trial limit reached). Check next ear.
           if are_all_consonants_converged(
-              st.session_state.vcv_estimators, 'right'
+              st.session_state.vcv_estimators, next_ear
           ):
             test_finished = True
             st.session_state.vcv_stopped_by_convergence = True
           else:
-            st.session_state.vcv_current_ear = 'right'
+            st.session_state.vcv_current_ear = next_ear
             st.session_state.vcv_completed_stimuli_current_ear = 0
             st.session_state.vcv_ear_switched_notice = True
         else:
-          # Right ear done!
+          # Last ear chosen done!
           test_finished = True
-          if current_ear_converged and are_all_consonants_converged(
-              st.session_state.vcv_estimators, 'left'
-          ):
+          if all(are_all_consonants_converged(
+              st.session_state.vcv_estimators, ear
+          ) for ear in st.session_state.vcv_ears):
             st.session_state.vcv_stopped_by_convergence = True
       elif st.session_state.vcv_completed_stimuli_current_ear > 0:
         st.session_state.vcv_ear_switched_notice = False
@@ -659,8 +647,10 @@ def handle_response_button_click(button_label):
     else:
       st.session_state.vcv_completed_stimuli_current_ear += 1
       if st.session_state.vcv_completed_stimuli_current_ear >= n_per_ear:
-        if st.session_state.vcv_current_ear == 'left':
-          st.session_state.vcv_current_ear = 'right'
+        next_ear = common.next_ear(st.session_state.vcv_ears,
+                                   st.session_state.vcv_current_ear)
+        if next_ear is not None:
+          st.session_state.vcv_current_ear = next_ear
           st.session_state.vcv_completed_stimuli_current_ear = 0
           st.session_state.vcv_ear_switched_notice = True
         else:
@@ -684,10 +674,9 @@ def create_progress_bar():
         else st.session_state.vcv_play_count
     )
   else:
-    total_tests = n_per_ear * 2
-    ear_offset = (
-        n_per_ear if st.session_state.vcv_current_ear == 'right' else 0
-    )
+    total_tests = n_per_ear * len(st.session_state.vcv_ears)
+    ear_offset = n_per_ear * st.session_state.vcv_ears.index(
+        st.session_state.vcv_current_ear)
     current_progress = (
         ear_offset + st.session_state.vcv_completed_stimuli_current_ear
     )
@@ -712,11 +701,7 @@ def create_progress_bar():
           f'({current_progress}/{total_tests})'
       )
     else:
-      ear_label = (
-          'Left ear'
-          if st.session_state.vcv_current_ear == 'left'
-          else 'Right ear'
-      )
+      ear_label = common.EAR_LABELS[st.session_state.vcv_current_ear]
       if st.session_state.vcv_test_completed:
         if st.session_state.get('vcv_stopped_by_convergence'):
           st.write(
@@ -756,11 +741,14 @@ def create_test_instructions():
       '2. If you could not hear any speech (too quiet or too noisy), '
       'click **Could not hear speech**.'
   )
-  if not st.session_state.vcv_merge_lr:
+  if len(st.session_state.vcv_ears) == 2:
     st.write(
         '3. Left and right ears are tested separately: **Left ear first**, '
         'followed by the **Right ear**.'
     )
+  elif not st.session_state.vcv_merge_lr:
+    ear_label = common.EAR_LABELS[st.session_state.vcv_ears[0]]
+    st.write(f'3. Only the **{ear_label}** is tested.')
   if st.session_state.vcv_test_mode == 'Adaptive':
     st.info(
         'Note: The test is designed so that you will get approximately '
@@ -910,9 +898,7 @@ def _render_practice_or_start_button():
     st.session_state.vcv_play_button_disabled = True
     st.session_state.vcv_freeze_settings = True
     st.session_state.vcv_practice_feedback = None
-    st.session_state.vcv_current_ear = (
-        'both' if st.session_state.vcv_merge_lr else common.DEFAULT_INITIAL_EAR
-    )
+    st.session_state.vcv_current_ear = st.session_state.vcv_ears[0]
     st.session_state.vcv_completed_stimuli_current_ear = 0
     st.session_state.vcv_play_count = 0
     st.session_state.vcv_ear_switched_notice = False
@@ -1138,6 +1124,13 @@ def _display_custom_stimuli_uploader(disabled: bool):
       alerts[msg.level](msg.text)
 
 
+def _on_ear_choice_change():
+  """Callback: applies the new ear choice, then clears test progress."""
+  ears = common.EARS_FOR_CHOICE[st.session_state.vcv_ear_choice]
+  st.session_state.vcv_ears = ears
+  st.session_state.vcv_merge_lr = ears == ('both',)
+  reset_results_only()
+
 def display_settings():
   """Displays the settings for the consonant confusion test."""
   st.subheader(common.SETTINGS_TITLE)
@@ -1164,13 +1157,8 @@ def display_settings():
   # Custom stimuli: ZIP upload interface.
   if st.session_state.vcv_stimuli_type == 'Custom':
     _display_custom_stimuli_uploader(settings_disabled)
-  st.toggle(
-      'Merge L/R',
-      key='vcv_merge_lr',
-      help=common.MERGE_LR_HELP,
-      disabled=settings_disabled,
-      on_change=reset_results_only,
-  )
+  common.display_ear_choice('vcv_ear_choice', settings_disabled,
+                            on_change=_on_ear_choice_change)
 
   st.slider('Total number of trials:', 10, 300,
             key='vcv_n_total_trials',

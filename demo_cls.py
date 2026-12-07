@@ -65,6 +65,9 @@ def set_initial_demo_state():
   st.session_state.cls_tone_start_time = None  # Start time of the current tone.
   st.session_state.cls_start_time = None  # Start time of the test.
   st.session_state.cls_duration_s = None  # Duration of the entire test.
+  # Ears to test, in order; display_settings keeps this in step with the
+  # ear control.
+  st.session_state.cls_ears = common.EARS_FOR_CHOICE[common.EAR_CHOICE_BOTH]
   st.session_state.cls_merge_lr = False  # Default value for binaural settings.
   st.session_state.cls_volume_confirmed = False  # Track volume confirmation.
   # Initialize separate models for each ear.
@@ -80,7 +83,7 @@ def set_initial_demo_state():
   st.session_state.cls_backup_saved = False # Flag for local backup status.
   # Sequential ear testing state.
   st.session_state.cls_current_ear_phase = None  # Current ear being tested.
-  st.session_state.cls_first_ear = None  # Starting ear (always left).
+  st.session_state.cls_first_ear = None  # Starting ear (first one chosen).
   st.session_state.cls_archive_stimuli = []  # First ear's stimuli.
   st.session_state.cls_archive_responses = []  # First ear's responses.
   # Optional PTA audiogram used to avoid playing inaudible tones.
@@ -222,8 +225,8 @@ def start_button_click():
       )
     else:
       # Sequential mode: complete one ear fully, then
-      # the other. Always start with the left ear.
-      first_ear = 'left'
+      # the next one chosen.
+      first_ear = st.session_state.cls_ears[0]
       st.session_state.cls_first_ear = first_ear
       st.session_state.cls_current_ear_phase = (
           first_ear
@@ -322,15 +325,12 @@ def response_button_click(button_number):
       st.session_state.cls_ear_sequence):
     # Determine whether to transition to the second
     # ear or mark the test as completed.
-    first_ear = st.session_state.cls_first_ear
-    current_phase = (
-        st.session_state.cls_current_ear_phase
+    second_ear = (
+        None if st.session_state.cls_merge_lr
+        else common.next_ear(st.session_state.cls_ears,
+                             st.session_state.cls_current_ear_phase)
     )
-    need_second_ear = (
-        not st.session_state.cls_merge_lr
-        and current_phase == first_ear
-    )
-    if need_second_ear:
+    if second_ear is not None:
       # Archive the first ear's data.
       st.session_state.cls_archive_stimuli = (
           list(st.session_state.cls_stimuli)
@@ -339,10 +339,6 @@ def response_button_click(button_number):
           list(st.session_state.cls_responses)
       )
       # Reset adaptive state for the second ear.
-      second_ear = (
-          'right' if first_ear == 'left'
-          else 'left'
-      )
       n = st.session_state.cls_n_tests
       st.session_state.cls_current_ear_phase = (
           second_ear
@@ -363,7 +359,7 @@ def response_button_click(button_number):
       )
       st.session_state.cls_stimulus_state = 'Playing'
     else:
-      # Test fully completed (merge_lr or second ear).
+      # Test fully completed (merge_lr or last ear chosen).
       st.session_state.cls_state = 'Completed'
       st.session_state.cls_duration_s = (
           time.time()
@@ -390,25 +386,11 @@ def create_progress_bar():
   if (st.session_state.cls_state != 'Initial'
       and not st.session_state.get(
           'cls_in_practice', False)):
-    # Calculate total progress across both ear phases.
-    if st.session_state.cls_merge_lr:
-      total = len(
-          st.session_state.cls_ear_sequence
-      )
-      done = (
-          st.session_state
-          .cls_current_sequence_index
-      )
-    else:
-      total = st.session_state.cls_n_tests * 2
-      done = (
-          len(
-              st.session_state
-              .cls_archive_stimuli
-          )
-          + st.session_state
-          .cls_current_sequence_index
-      )
+    # Calculate total progress across every ear phase.
+    total = (st.session_state.cls_n_tests
+             * len(st.session_state.cls_ears))
+    done = (len(st.session_state.cls_archive_stimuli)
+            + st.session_state.cls_current_sequence_index)
     progress = min(1.0, done / total)
 
     st.progress(progress)
@@ -491,13 +473,10 @@ def display_settings():
   settings_disabled = (st.session_state.cls_state == 'Running' or
                       st.session_state.cls_state == 'Completed' or
                       is_nal)
-  st.toggle('Merge L/R', key='toggle_cls_merge_lr',
-            help=common.MERGE_LR_HELP,
-            disabled=settings_disabled)
-  if st.session_state.toggle_cls_merge_lr:
-    st.session_state.cls_merge_lr = True
-  else:
-    st.session_state.cls_merge_lr = False
+  ears = common.display_ear_choice('cls_ear_choice', settings_disabled)
+  if st.session_state.cls_state == 'Initial':
+    st.session_state.cls_ears = ears
+    st.session_state.cls_merge_lr = ears == ('both',)
   st.session_state.cls_n_tests = st.slider(
     'Set the number of samples per ear:',
     1, MAX_N_TESTS, st.session_state.cls_n_tests,
@@ -593,12 +572,16 @@ def create_main_demo():
                       'Response Time (s)': [r[1] for r in responses]})
     df.index.name = 'Stimulus'
     df.index += 1  # Make the index start at 1.
-    # Plot results in stereo (will be identical if 'Merge L/R' is on).
+    # Plot each ear tested (both panels identical when merged).
+    plot_ears = tuple(e for e in ('left', 'right')
+                      if e in st.session_state.cls_ears
+                      or st.session_state.cls_merge_lr)
     res_fig = run_qcls.plot_qcls_results_stereo(
         df[df['Ear'].isin(['left', 'both'])],
         st.session_state.cls_loudness_model_left,
         df[df['Ear'].isin(['right', 'both'])],
-        st.session_state.cls_loudness_model_right)
+        st.session_state.cls_loudness_model_right,
+        ears=plot_ears)
     if res_fig is not None:
       st.pyplot(res_fig)
       # Prepare data for download/email.
@@ -612,13 +595,15 @@ def create_main_demo():
           st.session_state.cls_loudness_model_left, 'Left')
       right_model_str = format_model_params(
           st.session_state.cls_loudness_model_right, 'Right')
-      # Define files for zip.
+      # Define files for zip, with model parameters for each ear tested.
       files_for_zip = [
           ('cls_full_results.csv', csv_content),
           ('cls_threshold.png', res_fig),
-          ('model_params_left.txt', left_model_str),
-          ('model_params_right.txt', right_model_str)
       ]
+      if 'left' in plot_ears:
+        files_for_zip.append(('model_params_left.txt', left_model_str))
+      if 'right' in plot_ears:
+        files_for_zip.append(('model_params_right.txt', right_model_str))
       if st.session_state.get('cls_audiogram'):
         files_for_zip.append((
             'cls_audiogram_floor.csv',

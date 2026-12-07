@@ -365,3 +365,47 @@ def test_play_scaled_vcv_wav_reports_failure(audio_page):
                                         60.0, 60.0)
   assert played is False
   mock_html.assert_not_called()
+
+
+def test_next_ear_walks_the_chosen_ears_in_order():
+  '''Both goes left then right; a single ear or Merged has no next ear.'''
+  both = common.EARS_FOR_CHOICE[common.EAR_CHOICE_BOTH]
+  assert common.next_ear(both, 'left') == 'right'
+  assert common.next_ear(both, 'right') is None
+  assert common.next_ear(
+      common.EARS_FOR_CHOICE[common.EAR_CHOICE_RIGHT], 'right') is None
+  assert common.next_ear(
+      common.EARS_FOR_CHOICE[common.EAR_CHOICE_MERGED], 'both') is None
+
+
+def test_ear_choices_are_both_l_r_merged():
+  '''The control offers Both | L | R | Merged, with Both first.'''
+  assert list(common.EARS_FOR_CHOICE) == ['Both', 'L', 'R', 'Merged']
+  assert common.EARS_FOR_CHOICE['L'] == ('left',)
+  assert common.EARS_FOR_CHOICE['Merged'] == ('both',)
+
+
+def test_generate_audiogram_plots_only_the_tested_ear():
+  '''A right-ear-only run gives one line and no left audiogram.'''
+  right = {500: 20, 1000: 25, 250: 15}
+  fig, left_audiogram, right_audiogram = common.generate_audiogram({}, right)
+  try:
+    assert left_audiogram == []
+    assert right_audiogram == [(250, 15), (500, 20), (1000, 25)]
+    ax = fig.axes[0]
+    assert len(ax.get_lines()) == 1
+    assert [t.get_text() for t in ax.get_legend().get_texts()] == ['Right ear']
+  finally:
+    plt.close(fig)
+
+
+def test_generate_audiogram_plots_both_ears():
+  '''A two-ear run still plots both ears.'''
+  fig, left_audiogram, right_audiogram = common.generate_audiogram(
+      {1000: 10}, {1000: 30})
+  try:
+    assert left_audiogram == [(1000, 10)]
+    assert right_audiogram == [(1000, 30)]
+    assert len(fig.axes[0].get_lines()) == 2
+  finally:
+    plt.close(fig)
