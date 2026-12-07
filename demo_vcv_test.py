@@ -478,6 +478,7 @@ class TestHandleNoSpeechResponse:
         'vcv_responses': [],
         'vcv_n_total_trials': 90,
         'vcv_merge_lr': False,
+        'vcv_ears': ('left', 'right'),
         'vcv_current_ear': 'left',
         'vcv_completed_stimuli_current_ear': 0,
         'vcv_estimators': {},
@@ -634,6 +635,7 @@ class TestSeparateEarTesting:
     mock_schedule.return_value = (('left', 'B'), 2.0)
     state = _SessionState({
         'vcv_merge_lr': False,
+        'vcv_ears': ('left', 'right'),
         'vcv_current_ear': 'left',
         'vcv_estimators': {},
         'vcv_last_condition_key': None,
@@ -669,6 +671,7 @@ class TestSeparateEarTesting:
         'vcv_responses': [],
         'vcv_n_total_trials': 10,
         'vcv_merge_lr': False,
+        'vcv_ears': ('left', 'right'),
         'vcv_current_ear': 'left',
         'vcv_completed_stimuli_current_ear': 4,  # 4 completed out of 5 per ear
         'vcv_ear_switched_notice': False,
@@ -702,6 +705,7 @@ class TestSeparateEarTesting:
         'vcv_responses': [],
         'vcv_n_total_trials': 10,
         'vcv_merge_lr': False,
+        'vcv_ears': ('left', 'right'),
         'vcv_current_ear': 'left',
         'vcv_completed_stimuli_current_ear': 0,
         'vcv_ear_switched_notice': False,
@@ -735,6 +739,7 @@ class TestSeparateEarTesting:
         'vcv_responses': [],
         'vcv_n_total_trials': 10,
         'vcv_merge_lr': False,
+        'vcv_ears': ('left', 'right'),
         'vcv_current_ear': 'right',
         # 4 of 5 trials done on the right ear.
         'vcv_completed_stimuli_current_ear': 4,
@@ -817,6 +822,7 @@ class TestConvergenceStoppingCondition:
         'vcv_responses': [],
         'vcv_n_total_trials': 100,  # Far from trial limit (50)
         'vcv_merge_lr': True,
+        'vcv_ears': ('both',),
         'vcv_play_count': 10,
         'vcv_stopped_by_convergence': False,
         'vcv_estimators': estimators,
@@ -859,6 +865,7 @@ class TestConvergenceStoppingCondition:
         'vcv_responses': [],
         'vcv_n_total_trials': 100,  # 50 per ear; currently at only 12
         'vcv_merge_lr': False,
+        'vcv_ears': ('left', 'right'),
         'vcv_current_ear': 'left',
         'vcv_completed_stimuli_current_ear': 12,
         'vcv_ear_switched_notice': False,
@@ -904,6 +911,7 @@ class TestConvergenceStoppingCondition:
         'vcv_responses': [],
         'vcv_n_total_trials': 100,  # 50 per ear; currently at only 15 on right
         'vcv_merge_lr': False,
+        'vcv_ears': ('left', 'right'),
         'vcv_current_ear': 'right',
         'vcv_completed_stimuli_current_ear': 15,
         'vcv_ear_switched_notice': False,
@@ -933,6 +941,7 @@ class TestConvergenceStoppingCondition:
 
     state = _SessionState({
         'vcv_merge_lr': True,
+        'vcv_ears': ('both',),
         'vcv_current_ear': 'both',
         'vcv_stopped_by_convergence': False,
         'vcv_estimators': estimators,
