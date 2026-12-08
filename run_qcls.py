@@ -174,8 +174,9 @@ def plot_qcls_results_mono(df: pd.DataFrame, loudness_model: dict):
 def plot_qcls_results_stereo(df_left: pd.DataFrame,
                              loudness_model_left: dict,
                              df_right: pd.DataFrame,
-                              loudness_model_right: dict):
-  """Plots the qCLS results for stereo data.
+                             loudness_model_right: dict,
+                             ears: tuple[str, ...] = ('left', 'right')):
+  """Plots the qCLS results for stereo data, one panel per ear.
 
   Args:
     df_left: DataFrame containing the left ear data with columns
@@ -183,64 +184,43 @@ def plot_qcls_results_stereo(df_left: pd.DataFrame,
     loudness_model_left: The calculated loudness model for left ear.
     df_right: DataFrame containing the right ear data.
     loudness_model_right: The calculated loudness model for right ear.
+    ears: The ears to plot ('left' and/or 'right'), one panel each.
 
   Returns:
     matplotlib.figure: The figure containing the stereo plots.
   """
-  # Process left ear data.
-  frequencies_left = df_left['Frequency (Hz)'].values.reshape(-1, 1)
-  amplitudes_left = df_left['Amplitude'].values.reshape(-1, 1)
-  buttons_left = df_left['Button'].values
-  cus_left = hearing_models.BUTTONS_TO_CUS[buttons_left].reshape(-1, 1)
-  # Process right ear data.
-  frequencies_right = df_right['Frequency (Hz)'].values.reshape(-1, 1)
-  amplitudes_right = df_right['Amplitude'].values.reshape(-1, 1)
-  buttons_right = df_right['Button'].values
-  cus_right = hearing_models.BUTTONS_TO_CUS[buttons_right].reshape(-1, 1)
-  # Set up subplots.
-  fig, ax = plt.subplots(1, 2, sharey=True, figsize=(14, 7))
+  panels = {
+      'left': ('Left Ear', df_left, loudness_model_left, 'b'),
+      'right': ('Right Ear', df_right, loudness_model_right, 'r'),
+  }
+  fig, axes = plt.subplots(1, len(ears), sharey=True,
+                           figsize=(7 * len(ears), 7), squeeze=False)
   font = 20
-  # Left ear subplot.
-  ax[0].set_title('Left Ear', size=font)
-  ax[0].set_xlabel('Frequency, Hz', size=font)
-  ax[0].set_ylabel('dB SPL presented', size=font)
-  for n in range(len(frequencies_left)):
-    freq_hz = frequencies_left[n].item()
-    amp_dbspl = calibration.amp_to_dbspl(amplitudes_left[n].item())
-    plot_str = str(int(cus_left[n].item()))
-    ax[0].semilogx(freq_hz, amp_dbspl, 'b*')
-    ax[0].text(freq_hz, amp_dbspl, plot_str)
-  # Plot left ear audiogram.
-  inf_audiogram_left = hearing_models.loudness_model_to_audiogram(
-    loudness_model_left)
-  ax[0].semilogx(inf_audiogram_left['frequencies'],
-                   inf_audiogram_left['hearing_levels'],
-                   'bs-',
-                   label='Inferred Threshold')
-  ax[0].legend()
-  ax[0].grid(axis='y')
-  # Right ear subplot.
-  ax[1].set_title('Right Ear', size=font)
-  ax[1].set_xlabel('Frequency, Hz', size=font)
-  ax[1].set_ylabel('dB SPL presented', size=font)
-  for n in range(len(frequencies_right)):
-    freq_hz = frequencies_right[n].item()
-    amp_dbspl = calibration.amp_to_dbspl(amplitudes_right[n].item())
-    plot_str = str(int(cus_right[n].item()))
-    ax[1].semilogx(freq_hz, amp_dbspl, 'r*')
-    ax[1].text(freq_hz, amp_dbspl, plot_str)
-  # Plot right ear audiogram.
-  inf_audiogram_right = hearing_models.loudness_model_to_audiogram(
-    loudness_model_right)
-  ax[1].semilogx(inf_audiogram_right['frequencies'],
-                    inf_audiogram_right['hearing_levels'],
-                    'rs-',
-                    label='Inferred Threshold')
-  ax[1].legend()
-  ax[1].grid(axis='y')
+  for ax, ear in zip(axes[0], ears):
+    title, df, loudness_model, colour = panels[ear]
+    frequencies = df['Frequency (Hz)'].values.reshape(-1, 1)
+    amplitudes = df['Amplitude'].values.reshape(-1, 1)
+    buttons = df['Button'].values
+    cus = hearing_models.BUTTONS_TO_CUS[buttons].reshape(-1, 1)
+    ax.set_title(title, size=font)
+    ax.set_xlabel('Frequency, Hz', size=font)
+    ax.set_ylabel('dB SPL presented', size=font)
+    for n in range(len(frequencies)):
+      freq_hz = frequencies[n].item()
+      amp_dbspl = calibration.amp_to_dbspl(amplitudes[n].item())
+      plot_str = str(int(cus[n].item()))
+      ax.semilogx(freq_hz, amp_dbspl, f'{colour}*')
+      ax.text(freq_hz, amp_dbspl, plot_str)
+    # Plot the ear's inferred audiogram.
+    inf_audiogram = hearing_models.loudness_model_to_audiogram(loudness_model)
+    ax.semilogx(inf_audiogram['frequencies'],
+                inf_audiogram['hearing_levels'],
+                f'{colour}s-',
+                label='Inferred Threshold')
+    ax.legend()
+    ax.grid(axis='y')
   plt.tight_layout()
   return fig
-
 
 def run_on_complete_dataset(df: pd.DataFrame) -> dict:
   """Runs the qCLS process on a complete set of collected data.
