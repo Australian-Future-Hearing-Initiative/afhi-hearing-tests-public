@@ -50,7 +50,7 @@ DEFAULTS = {
     'vcv_test_mode': 'Adaptive',
     'vcv_stimuli_type': 'Human',
     'vcv_n_total_trials': DEFAULT_N_TEST_TRIALS,
-    'vcv_ears': common.ears_to_test(merge_lr=False),
+    'vcv_ears': common.EarChoice.BOTH.ears,
     'vcv_merge_lr': False,
     'vcv_snr_levels': DEFAULT_SNR_OPTIONS_DB,
     'vcv_volume_db_spl': calibration.DEFAULT_VCV_DB_SPL,
@@ -470,6 +470,13 @@ def complete_test():
 
   st.rerun()
 
+def trials_per_ear() -> int:
+  """Trial budget for each tested ear: all of it for L or R, half otherwise."""
+  # Merged keeps half the total so that it still halves the test time.
+  ears = st.session_state.vcv_ears
+  n_ears = 2 if st.session_state.vcv_merge_lr else len(ears)
+  return st.session_state.vcv_n_total_trials // n_ears
+
 def prepare_next_trial():
   """Schedules the next trial and sets up pending audio."""
   target_ear = (
@@ -572,7 +579,7 @@ def handle_response_button_click(button_label):
     estimator.update(st.session_state.vcv_last_snr, is_correct)
 
     test_finished = False
-    n_per_ear = st.session_state.vcv_n_total_trials // 2
+    n_per_ear = trials_per_ear()
     if st.session_state.vcv_merge_lr:
       st.session_state.vcv_play_count += 1
       merged_converged = are_all_consonants_converged(
@@ -639,7 +646,7 @@ def handle_response_button_click(button_label):
     _rename_saved_wav(button_label)
 
     test_finished = False
-    n_per_ear = st.session_state.vcv_n_total_trials // 2
+    n_per_ear = trials_per_ear()
     if st.session_state.vcv_merge_lr:
       st.session_state.vcv_play_count += 1
       if st.session_state.vcv_play_count >= n_per_ear:
@@ -665,7 +672,7 @@ def handle_response_button_click(button_label):
 
 def create_progress_bar():
   """Creates a progress bar for the consonant confusion test."""
-  n_per_ear = st.session_state.vcv_n_total_trials // 2
+  n_per_ear = trials_per_ear()
   if st.session_state.vcv_merge_lr:
     total_tests = n_per_ear
     current_progress = (
@@ -741,11 +748,14 @@ def create_test_instructions():
       '2. If you could not hear any speech (too quiet or too noisy), '
       'click **Could not hear speech**.'
   )
-  if not st.session_state.vcv_merge_lr:
+  if len(st.session_state.vcv_ears) == 2:
     st.write(
         '3. Left and right ears are tested separately: **Left ear first**, '
         'followed by the **Right ear**.'
     )
+  elif not st.session_state.vcv_merge_lr:
+    ear_label = common.Ear(st.session_state.vcv_ears[0]).label
+    st.write(f'3. Only the **{ear_label}** is tested.')
   if st.session_state.vcv_test_mode == 'Adaptive':
     st.info(
         'Note: The test is designed so that you will get approximately '
@@ -1121,9 +1131,11 @@ def _display_custom_stimuli_uploader(disabled: bool):
       alerts[msg.level](msg.text)
 
 
-def _on_merge_lr_change():
-  """Callback: applies the new merge setting, then clears test progress."""
-  st.session_state.vcv_ears = common.ears_to_test(st.session_state.vcv_merge_lr)
+def _on_ear_choice_change():
+  """Callback: applies the new ear choice, then clears test progress."""
+  ears = st.session_state.vcv_ear_choice.ears
+  st.session_state.vcv_ears = ears
+  st.session_state.vcv_merge_lr = ears == ('both',)
   reset_results_only()
 
 def display_settings():
@@ -1152,13 +1164,8 @@ def display_settings():
   # Custom stimuli: ZIP upload interface.
   if st.session_state.vcv_stimuli_type == 'Custom':
     _display_custom_stimuli_uploader(settings_disabled)
-  st.toggle(
-      'Merge L/R',
-      key='vcv_merge_lr',
-      help=common.MERGE_LR_HELP,
-      disabled=settings_disabled,
-      on_change=_on_merge_lr_change,
-  )
+  common.display_ear_choice('vcv_ear_choice', settings_disabled,
+                            on_change=_on_ear_choice_change)
 
   st.slider('Total number of trials:', 10, 300,
             key='vcv_n_total_trials',
@@ -1306,7 +1313,7 @@ def create_main_demo():
           list(active_set.keys()),
           st.session_state.vcv_df,
           st.session_state.vcv_merge_lr,
-          st.session_state.vcv_n_total_trials // 2
+          trials_per_ear()
       )
       if st.session_state.app_target_audience != 'NAL':
         vcv_results.display_constant_interpretation()

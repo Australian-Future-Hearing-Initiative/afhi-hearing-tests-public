@@ -30,7 +30,7 @@ def set_initial_demo_state():
   # Ears to test, in order; display_settings keeps this in step with the
   # ear control, so a new run starts on the first ear chosen.
   ears = st.session_state.get(
-      'pip_ears', common.ears_to_test(merge_lr=False))
+      'pip_ears', common.EarChoice.BOTH.ears)
   st.session_state.pip_ears = ears
   st.session_state.pip_merge_lr = ears == ('both',)
   st.session_state.pip_current_ear = ears[0]
@@ -280,10 +280,7 @@ def display_settings():
   settings_disabled = (st.session_state.pip_state == 'Running' or
                       st.session_state.pip_state == 'Completed' or
                       is_nal)
-  st.toggle('Merge L/R', key='toggle_pip_merge_lr',
-            help=common.MERGE_LR_HELP,
-            disabled=settings_disabled)
-  ears = common.ears_to_test(st.session_state.toggle_pip_merge_lr)
+  ears = common.display_ear_choice('pip_ear_choice', settings_disabled)
   if st.session_state.pip_state == 'Initial':
     st.session_state.pip_ears = ears
     st.session_state.pip_merge_lr = ears == ('both',)

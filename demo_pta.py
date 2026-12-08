@@ -51,7 +51,7 @@ def set_initial_demo_state():
   # Ears to test, in order; display_settings keeps this in step with the
   # ear control, so a new run starts on the first ear chosen.
   ears = st.session_state.get(
-      'pta_ears', common.ears_to_test(merge_lr=False))
+      'pta_ears', common.EarChoice.BOTH.ears)
   st.session_state.pta_ears = ears
   st.session_state.pta_merge_lr = ears == ('both',)
   st.session_state.pta_current_ear = ears[0]
@@ -451,10 +451,7 @@ def display_settings():
   is_nal = st.session_state.get('app_target_audience') == 'NAL'
   settings_disabled = (st.session_state.pta_state != 'Initial' or
                       is_nal)
-  st.toggle('Merge L/R', key='toggle_pta_merge_lr',
-            help=common.MERGE_LR_HELP,
-            disabled=settings_disabled)
-  ears = common.ears_to_test(st.session_state.toggle_pta_merge_lr)
+  ears = common.display_ear_choice('pta_ear_choice', settings_disabled)
   if st.session_state.pta_state == 'Initial':
     st.session_state.pta_ears = ears
     st.session_state.pta_merge_lr = ears == ('both',)

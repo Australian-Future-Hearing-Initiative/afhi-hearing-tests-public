@@ -14,6 +14,7 @@ from unittest.mock import patch, MagicMock
 import pytest
 
 import bayesian_vcv_estimator
+import common
 import demo_vcv
 
 
@@ -755,6 +756,74 @@ class TestSeparateEarTesting:
     mock_complete.assert_called_once()
 
 
+class TestSingleEarTesting:
+  """Tests for testing only one ear (ear choice L or R)."""
+
+  def _state(self, ear, completed):
+    return _SessionState({
+        'last_played_audio': 'VCV_aba_1_60SNR.wav',
+        'vcv_stimuli_type': 'Human',
+        'vcv_tone_start_time': None,
+        'vcv_is_practice_trial': False,
+        'vcv_test_mode': 'Adaptive',
+        'vcv_last_condition_key': (ear, 'B'),
+        'vcv_last_snr': -6.0,
+        'vcv_responses': [],
+        'vcv_n_total_trials': 10,
+        'vcv_merge_lr': False,
+        'vcv_ears': (ear,),
+        'vcv_current_ear': ear,
+        'vcv_completed_stimuli_current_ear': completed,
+        'vcv_ear_switched_notice': False,
+        'vcv_estimators': {(ear, 'B'): MagicMock()},
+    })
+
+  @patch('demo_vcv.complete_test')
+  @patch('demo_vcv._rename_saved_wav')
+  @patch('demo_vcv.st')
+  def test_left_only_completes_without_switching_ears(
+      self, mock_st, unused_rename, mock_complete
+  ):
+    """L only: the left ear gets all 10 trials, and the 10th ends the test."""
+    state = self._state('left', 9)
+    mock_st.session_state = state
+
+    demo_vcv.handle_response_button_click('B')
+
+    assert state.vcv_current_ear == 'left'
+    mock_complete.assert_called_once()
+
+  @patch('demo_vcv.prepare_next_trial')
+  @patch('demo_vcv._rename_saved_wav')
+  @patch('demo_vcv.st')
+  def test_right_only_continues_until_quota(
+      self, mock_st, unused_rename, mock_prepare
+  ):
+    """R only: trials stay on the right ear before the quota."""
+    state = self._state('right', 1)
+    mock_st.session_state = state
+
+    demo_vcv.handle_response_button_click('B')
+
+    assert state.vcv_current_ear == 'right'
+    assert state.vcv_completed_stimuli_current_ear == 2
+    mock_prepare.assert_called_once()
+
+  @patch('demo_vcv.st')
+  def test_estimators_cover_only_the_chosen_ear(self, mock_st):
+    """R only: estimators exist for the right ear alone."""
+    mock_st.session_state = _SessionState({
+        'vcv_ears': ('right',),
+        'vcv_stimuli_type': 'Human',
+        'vcv_custom_consonants': [],
+    })
+
+    demo_vcv.initialize_estimators()
+
+    ears = {ear for ear, _ in mock_st.session_state.vcv_estimators}
+    assert ears == {'right'}
+
+
 class TestConvergenceStoppingCondition:
   """Tests that collection stops once every consonant has converged."""
 
@@ -955,3 +1024,22 @@ class TestConvergenceStoppingCondition:
 
 
 
+
+class TestTrialsPerEar:
+  """The trial total is split only over the ears actually tested."""
+
+  @pytest.mark.parametrize(
+      'choice, expected',
+      [
+          (common.EarChoice.BOTH, 45),
+          (common.EarChoice.LEFT, 90),
+          (common.EarChoice.RIGHT, 90),
+          (common.EarChoice.MERGED, 45),
+      ],
+  )
+  @patch('demo_vcv.st')
+  def test_budget_per_ear(self, mock_st, choice, expected):
+    mock_st.session_state.vcv_n_total_trials = 90
+    mock_st.session_state.vcv_ears = choice.ears
+    mock_st.session_state.vcv_merge_lr = choice.ears == ('both',)
+    assert demo_vcv.trials_per_ear() == expected

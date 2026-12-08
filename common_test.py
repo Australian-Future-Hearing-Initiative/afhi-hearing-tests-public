@@ -367,13 +367,20 @@ def test_play_scaled_vcv_wav_reports_failure(audio_page):
   mock_html.assert_not_called()
 
 
-def test_next_ear_walks_the_ears_in_order():
-  '''Separate ears go left then right; merged has no next ear.'''
-  separate = common.ears_to_test(merge_lr=False)
-  assert separate == ('left', 'right')
-  assert common.next_ear(separate, 'left') == 'right'
-  assert common.next_ear(separate, 'right') is None
-  assert common.next_ear(common.ears_to_test(merge_lr=True), 'both') is None
+def test_next_ear_walks_the_chosen_ears_in_order():
+  '''Both goes left then right; a single ear or Merged has no next ear.'''
+  both = common.EarChoice.BOTH.ears
+  assert common.next_ear(both, 'left') == 'right'
+  assert common.next_ear(both, 'right') is None
+  assert common.next_ear(common.EarChoice.RIGHT.ears, 'right') is None
+  assert common.next_ear(common.EarChoice.MERGED.ears, 'both') is None
+
+
+def test_ear_choices_are_both_l_r_merged():
+  '''The control offers Both | L | R | Merged, with Both first.'''
+  assert [c.label for c in common.EarChoice] == ['Both', 'L', 'R', 'Merged']
+  assert common.EarChoice.LEFT.ears == ('left',)
+  assert common.EarChoice.MERGED.ears == ('both',)
 
 
 def test_ears_equal_their_strings_and_have_labels():
