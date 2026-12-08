@@ -14,6 +14,7 @@ from unittest.mock import patch, MagicMock
 import pytest
 
 import bayesian_vcv_estimator
+import common
 import demo_vcv
 
 
@@ -783,8 +784,8 @@ class TestSingleEarTesting:
   def test_left_only_completes_without_switching_ears(
       self, mock_st, unused_rename, mock_complete
   ):
-    """L only: finishing the left-ear quota ends the test."""
-    state = self._state('left', 4)
+    """L only: the left ear gets all 10 trials, and the 10th ends the test."""
+    state = self._state('left', 9)
     mock_st.session_state = state
 
     demo_vcv.handle_response_button_click('B')
@@ -1023,3 +1024,22 @@ class TestConvergenceStoppingCondition:
 
 
 
+
+class TestTrialsPerEar:
+  """The trial total is split only over the ears actually tested."""
+
+  @pytest.mark.parametrize(
+      'choice, expected',
+      [
+          (common.EarChoice.BOTH, 45),
+          (common.EarChoice.LEFT, 90),
+          (common.EarChoice.RIGHT, 90),
+          (common.EarChoice.MERGED, 45),
+      ],
+  )
+  @patch('demo_vcv.st')
+  def test_budget_per_ear(self, mock_st, choice, expected):
+    mock_st.session_state.vcv_n_total_trials = 90
+    mock_st.session_state.vcv_ears = choice.ears
+    mock_st.session_state.vcv_merge_lr = choice.ears == ('both',)
+    assert demo_vcv.trials_per_ear() == expected

@@ -470,6 +470,13 @@ def complete_test():
 
   st.rerun()
 
+def trials_per_ear() -> int:
+  """Trial budget for each tested ear: all of it for L or R, half otherwise."""
+  # Merged keeps half the total so that it still halves the test time.
+  ears = st.session_state.vcv_ears
+  n_ears = 2 if st.session_state.vcv_merge_lr else len(ears)
+  return st.session_state.vcv_n_total_trials // n_ears
+
 def prepare_next_trial():
   """Schedules the next trial and sets up pending audio."""
   target_ear = (
@@ -572,7 +579,7 @@ def handle_response_button_click(button_label):
     estimator.update(st.session_state.vcv_last_snr, is_correct)
 
     test_finished = False
-    n_per_ear = st.session_state.vcv_n_total_trials // 2
+    n_per_ear = trials_per_ear()
     if st.session_state.vcv_merge_lr:
       st.session_state.vcv_play_count += 1
       merged_converged = are_all_consonants_converged(
@@ -639,7 +646,7 @@ def handle_response_button_click(button_label):
     _rename_saved_wav(button_label)
 
     test_finished = False
-    n_per_ear = st.session_state.vcv_n_total_trials // 2
+    n_per_ear = trials_per_ear()
     if st.session_state.vcv_merge_lr:
       st.session_state.vcv_play_count += 1
       if st.session_state.vcv_play_count >= n_per_ear:
@@ -665,7 +672,7 @@ def handle_response_button_click(button_label):
 
 def create_progress_bar():
   """Creates a progress bar for the consonant confusion test."""
-  n_per_ear = st.session_state.vcv_n_total_trials // 2
+  n_per_ear = trials_per_ear()
   if st.session_state.vcv_merge_lr:
     total_tests = n_per_ear
     current_progress = (
@@ -1306,7 +1313,7 @@ def create_main_demo():
           list(active_set.keys()),
           st.session_state.vcv_df,
           st.session_state.vcv_merge_lr,
-          st.session_state.vcv_n_total_trials // 2
+          trials_per_ear()
       )
       if st.session_state.app_target_audience != 'NAL':
         vcv_results.display_constant_interpretation()
