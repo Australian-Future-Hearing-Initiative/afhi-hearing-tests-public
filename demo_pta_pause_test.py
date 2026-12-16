@@ -46,6 +46,20 @@ class TestDemoPTAPauseFeature(unittest.TestCase):
     mock_rerun.assert_called_once()
 
   @patch('streamlit.rerun')
+  @patch('streamlit.button', return_value=True)
+  def test_pausing_clears_tone_start_time(self, unused_button, mock_rerun):
+    """Pausing clears pta_tone_start_time so resume starts cleanly."""
+    st.session_state.pta_method = demo_pta.ADVANCED_METHOD_NAME
+    st.session_state.pta_state = 'Running'
+    st.session_state.pta_tone_start_time = 123.45
+
+    demo_pta.start_button()
+
+    self.assertEqual(st.session_state.pta_state, 'Paused')
+    self.assertIsNone(st.session_state.pta_tone_start_time)
+    mock_rerun.assert_called_once()
+
+  @patch('streamlit.rerun')
   @patch('streamlit.button')
   def test_pausing_leaves_recorded_results_untouched(self, mock_button, _):
     """Transitioning to Paused leaves recorded pta_results history unchanged."""

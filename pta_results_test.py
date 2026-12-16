@@ -58,6 +58,23 @@ def test_generate_pta_full_results_csv_row_count():
   assert len(data_lines) == len(_SAMPLE_TRIALS) + 1
 
 
+def test_generate_pta_full_results_csv_excludes_false_positives():
+  '''# Tones presented counts only boolean trials while keeping all CSV rows.'''
+  trials_with_fp = [
+      ('left', 1000, 40, 'False positive', 0.0),
+      ('left', 1000, 40, True, 0.75),
+      ('left', 1000, 30, 'False positive', 0.12),
+      ('right', 2000, 50, False, 4.0),
+  ]
+  csv = pta_results.generate_pta_full_results_csv(
+      trials_with_fp, pta_duration_s=120, pta_method='Hybrid'
+  )
+  assert '# Tones presented: 2\n' in csv
+  data_lines = [line for line in csv.splitlines() if not line.startswith('#')]
+  assert len(data_lines) == len(trials_with_fp) + 1
+  assert 'False positive' in csv
+
+
 def test_generate_pta_full_results_csv_response_time_rounded():
   '''Response times are rounded to 3 decimal places in the output.'''
   csv = pta_results.generate_pta_full_results_csv(
