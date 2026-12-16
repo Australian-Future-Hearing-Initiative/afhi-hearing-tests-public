@@ -35,6 +35,12 @@ MAX_TONES_ADAPTIVE = common.PTA_MAX_TRIALS_PER_EAR
 MIN_ONSET_TIME_S = 0.4  # Minimum value of random onset time in seconds.
 MAX_ONSET_TIME_S = 1.0  # Maximum value of random onset time in seconds.
 RESPONSE_WINDOW_S = 4.0  # Response window after the start of tone in seconds.
+# play_pulsed_tone prepends GAP_DURATION_S (0.25 s) of silence before the first
+# pulse, so any click earlier than this (including when pta_tone_start_time is
+# None and response_time_s == 0.0) cannot be a response to the tone. Measured
+# server-side from when audio is sent to the browser, so network and playback
+# delays make 0.25 s a strict lower bound.
+MIN_RESPONSE_TIME_S = GAP_DURATION_S
 DEFAULT_DATATYPE = 'float32'
 # Define the names of the two approaches.
 BASIC_METHOD_NAME = 'Hughson-Westlake (older, slower)'
@@ -56,13 +62,13 @@ def set_initial_demo_state():
   st.session_state.pta_merge_lr = ears == ('both',)
   st.session_state.pta_current_ear = ears[0]
   st.session_state.pta_current_freq_ind = 0  # Start with the first frequency.
+  st.session_state.pta_current_freq = None  # Current adaptive frequency in Hz.
   st.session_state.pta_current_db_hl = START_LEVEL_DB_HL
   st.session_state.pta_results = []  # List for storing results.
   st.session_state.pta_thresholds_left = {}  # Dict to store left thresholds.
   st.session_state.pta_thresholds_right = {}  # Dict to store right thresholds.
   st.session_state.pta_thresholds_both = {}  # Dict to store merged thresholds.
   st.session_state.pta_using_canned_data = False  # Indicate canned data loaded.
-  st.session_state.pta_in_wait_period = False  # Indicate if in wait period.
   st.session_state.pta_start_time = None # Start time of the test.
   st.session_state.pta_duration_s = None  # Duration of the test in seconds.
   st.session_state.pta_pause_start_time = None  # Start time of current pause.
@@ -159,15 +165,16 @@ def demo_button():
   dbspl += calibration.get_device_offset(
       DEMO_TONE_FREQ_HZ, st.session_state.pta_device)
   tone_amp = calibration.dbspl_to_amp(dbspl)
+  disabled = st.session_state.pta_state == 'Running'
   with col1:
-    if st.button('Play demo tone - L', key = 'pta_demo_tone_left',
-                 icon=':material/play_arrow:'):
+    if st.button('Play demo tone - L', key='pta_demo_tone_left',
+                 icon=':material/play_arrow:', disabled=disabled):
       play_pulsed_tone(DEMO_TONE_FREQ_HZ, tone_amp, ear='left')
       time.sleep(2)
       st.rerun()
   with col2:
-    if st.button('Play demo tone - R', key = 'pta_demo_tone_right',
-                 icon=':material/play_arrow:'):
+    if st.button('Play demo tone - R', key='pta_demo_tone_right',
+                 icon=':material/play_arrow:', disabled=disabled):
       play_pulsed_tone(DEMO_TONE_FREQ_HZ, tone_amp, ear='right')
       time.sleep(2)
       st.rerun()
@@ -222,6 +229,7 @@ def start_button():
       st.session_state.pta_state = 'Paused'
       st.session_state.pta_pause_start_time = time.time()
       st.session_state.pta_pause_count += 1
+      st.session_state.pta_tone_start_time = None
     elif state == 'Paused':
       if st.session_state.pta_pause_start_time is not None:
         pause_duration = time.time() - st.session_state.pta_pause_start_time
@@ -265,6 +273,32 @@ def dbhl_to_amplitude(db_hl: float, max_db_hl=MAX_LEVEL_DB_HL) -> float:
   amplitude = unscaled_amplitude / max_unscaled_amplitude
   return amplitude
 
+def _record_pta_response(ear: str, frequency_hz: float | None,
+                         db_hl: float) -> bool:
+  """Records a PTA response click and returns True if it was a valid hit.
+
+  Clicks while no tone is active (pta_tone_start_time is None) or during the
+  initial leading silence (< MIN_RESPONSE_TIME_S) are logged as 'False
+  positive' and return False.
+  """
+  if st.session_state.pta_tone_start_time is not None:
+    response_time_s = (time.monotonic()
+                       - st.session_state.pta_tone_start_time)
+    st.session_state.pta_tone_start_time = None  # Reset the start time.
+  else:
+    response_time_s = 0.0
+  if response_time_s < MIN_RESPONSE_TIME_S:
+    print('FALSE POSITIVE')
+    st.session_state.pta_results.append(
+        (ear, frequency_hz, db_hl, 'False positive', response_time_s)
+    )
+    return False
+  st.session_state.pta_results.append(
+      (ear, frequency_hz, db_hl, True, response_time_s)
+  )
+  return True
+
+
 def hughson_westlake_next_step(frequency_hz, ear):
   """Runs a modified Hughson-Westlake procedure for a given frequency.
 
@@ -281,34 +315,20 @@ def hughson_westlake_next_step(frequency_hz, ear):
   with col2:
     if st.button('I hear the tone', key='pta_response',
                  icon=':material/hearing:'):
-      # Calculate the response time.
-      if st.session_state.pta_tone_start_time is not None:
-        response_time_s = (time.monotonic()
-                           - st.session_state.pta_tone_start_time)
-        st.session_state.pta_tone_start_time = None  # Reset the start time.
-      else:
-        response_time_s = 0
-      if st.session_state.pta_in_wait_period:
-        # False positive response - add to logging, but don't do anything else.
-        print('FALSE POSITIVE')
-        st.session_state.pta_results.append(
-          (ear, frequency_hz, st.session_state.pta_current_db_hl,
-           'False positive', response_time_s))
-      else:
-        # Correct response - add to the results and decrease the level.
-        st.session_state.pta_results.append(
-          (ear, frequency_hz, st.session_state.pta_current_db_hl, True,
-           response_time_s)
-        )
+      if _record_pta_response(ear, frequency_hz,
+                              st.session_state.pta_current_db_hl):
         # Decrease the level by 10 dB, unless we hit the minimum level.
         st.session_state.pta_current_db_hl = max(
-          st.session_state.pta_current_db_hl - 10, MIN_LEVEL_DB_HL
+            st.session_state.pta_current_db_hl - 10, MIN_LEVEL_DB_HL
         )
         st.rerun()
   # The loop below will break in two scenarios that trigger a rerun:
   # 1. The subject presses the button above, indicating they heard the tone.
   # 2. The volume level reaches the maximum with no button press.
   while True:
+    # Clear any stale timer left behind if an unexpected rerun interrupted an
+    # earlier response window.
+    st.session_state.pta_tone_start_time = None
     dbspl = calibration.dbhl_to_dbspl(st.session_state.pta_current_db_hl,
                                       frequency_hz,
                                       'PixelBuds_HughsonWestlake')
@@ -319,15 +339,14 @@ def hughson_westlake_next_step(frequency_hz, ear):
     print(f'Current frequency: {frequency_hz} Hz for {ear} ear(s)')
     print(f'Amplitude: {amplitude}')
     random_onset_time = np.random.uniform(MIN_ONSET_TIME_S, MAX_ONSET_TIME_S)
-    st.session_state.pta_in_wait_period = True
     time.sleep(random_onset_time)
-    st.session_state.pta_in_wait_period = False
     if amplitude > 1:
       print('Warning: tone amplitude is greater than 1 - clipping.')
       amplitude = 1
-    st.session_state.pta_tone_start_time = time.monotonic()
     play_pulsed_tone(frequency_hz, amplitude, ear)
+    st.session_state.pta_tone_start_time = time.monotonic()
     time.sleep(RESPONSE_WINDOW_S)  # Give the user time to respond.
+    st.session_state.pta_tone_start_time = None
     st.session_state.pta_results.append(
       (ear, frequency_hz, st.session_state.pta_current_db_hl, False,
        RESPONSE_WINDOW_S)  # Use full response window for response time.
@@ -481,7 +500,8 @@ def run_hughson_westlake():
   current_frequency = FREQS_HZ[st.session_state.pta_current_freq_ind]
   res_current_freq = [r[2:4] for r in st.session_state.pta_results if
                       (r[0] == st.session_state.pta_current_ear and
-                       r[1] == current_frequency)]
+                       r[1] == current_frequency and
+                       isinstance(r[3], bool))]
 
   print(res_current_freq)
   threshold = audiogram.get_threshold(res_current_freq,
@@ -553,25 +573,8 @@ def adaptive_pta_next_step(ear):
   with col2:
     if st.button('I hear the tone', key='pta_response',
                  icon=':material/hearing:'):
-      # Calculate the response time.
-      if st.session_state.pta_tone_start_time is not None:
-        response_time_s = (time.monotonic()
-                           - st.session_state.pta_tone_start_time)
-        st.session_state.pta_tone_start_time = None  # Reset the start time.
-      else:
-        response_time_s = 0
-      if st.session_state.pta_in_wait_period:
-        # False positive response - add to logging, but don't do anything else.
-        print('FALSE POSITIVE')
-        st.session_state.pta_results.append(
-          (ear, st.session_state.pta_current_freq,
-           st.session_state.pta_current_db_hl, 'False positive',
-           response_time_s))
-      else:
-        # Correct response.
-        st.session_state.pta_results.append(
-          (ear, st.session_state.pta_current_freq,
-           st.session_state.pta_current_db_hl, True, response_time_s))
+      _record_pta_response(ear, st.session_state.pta_current_freq,
+                           st.session_state.pta_current_db_hl)
       st.rerun()
 
   print('Entering while loop')
@@ -579,6 +582,9 @@ def adaptive_pta_next_step(ear):
   # 1. The subject presses the button above, indicating they heard the tone.
   # 2. The total number of tones played reaches the maximum number of tones.
   while True:
+    # Clear any stale timer left behind if an unexpected rerun interrupted an
+    # earlier response window.
+    st.session_state.pta_tone_start_time = None
     # First, get the next tone based on results so far.
     # Filter results for the current ear and format for adaptive function
     # Expected format: list[tuple[float, float, bool]] (freq, level, response)
@@ -618,15 +624,14 @@ def adaptive_pta_next_step(ear):
     print(f'Current frequency: {frequency_hz} Hz for {ear} ear(s)')
     print(f'Amplitude: {amplitude}')
     random_onset_time = np.random.uniform(MIN_ONSET_TIME_S, MAX_ONSET_TIME_S)
-    st.session_state.pta_in_wait_period = True
     time.sleep(random_onset_time)
-    st.session_state.pta_in_wait_period = False
     if amplitude > 1:
       print('Warning: tone amplitude is greater than 1 - clipping.')
       amplitude = 1
-    st.session_state.pta_tone_start_time = time.monotonic()
     play_pulsed_tone(frequency_hz, amplitude, ear)
+    st.session_state.pta_tone_start_time = time.monotonic()
     time.sleep(RESPONSE_WINDOW_S)  # Give the user time to respond.
+    st.session_state.pta_tone_start_time = None
     # Results are appended ONLY after tone playback and response window finish.
     # If the user clicks 'Pause the test' during tone playback or wait time,
     # Streamlit's rerun aborts execution before reaching this append,
@@ -696,7 +701,6 @@ def create_main_demo():
   st.subheader('Take the test')
   main_button_layout()
   create_progress_bar()
-  st.session_state.pta_in_wait_period = False  # Reset the wait period flag.
   # Take actions specific to the current state.
   if st.session_state.pta_state == 'Running':
     if st.session_state.pta_method == BASIC_METHOD_NAME:

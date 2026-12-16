@@ -19,7 +19,9 @@ def generate_pta_full_results_csv(pta_results: list,
 
   Args:
     pta_results: List of tuples containing (ear, frequency, dbhl, heard,
-      response_time_s).
+      response_time_s), where heard is a bool or 'False positive'. All rows
+      are written to the CSV body, while '# Tones presented' counts only
+      boolean (True/False) rows.
     pta_duration_s: Duration of the test in seconds.
     pta_method: The name of the PTA method used.
     active_duration_s: Duration of active testing in seconds (excluding pause).
@@ -34,7 +36,8 @@ def generate_pta_full_results_csv(pta_results: list,
   buffer.write(f'# Test Method: {pta_method}\n')
   buffer.write('# Pure-Tone Audiometry Test Results\n')
   buffer.write(f"# Test date/time (UTC): {common.results_datetime()}\n")
-  buffer.write(f'# Tones presented: {len(pta_results)}\n')
+  n_tones_presented = sum(1 for r in pta_results if isinstance(r[3], bool))
+  buffer.write(f'# Tones presented: {n_tones_presented}\n')
   buffer.write(f'# Test duration: {int(pta_duration_s)} s\n')
   if active_duration_s is not None:
     buffer.write(f'# Active duration: {int(active_duration_s)} s\n')
